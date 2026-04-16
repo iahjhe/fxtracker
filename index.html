@@ -1,0 +1,1026 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+  <title>FX Tracker | Minimalist Trading Journal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <!-- Firebase SDKs (kept for optional cloud sync) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, setDoc, getDoc, query, orderBy, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    /* ======================================================
+       🔥 FIREBASE CONFIG — Replace with your own project keys
+       Get them from: Firebase Console → Project Settings → Web App
+       ====================================================== */
+  const firebaseConfig = {
+    apiKey: "AIzaSyBNIBZ9q8mJuqHcGHYwzU2XK8f_1ny9TmA",
+    authDomain: "flashsale-2025.firebaseapp.com",
+    projectId: "flashsale-2025",
+    storageBucket: "flashsale-2025.firebasestorage.app",
+    messagingSenderId: "720055214821",
+    appId: "1:720055214821:web:73aa644a84b3f97bd9ea0c"
+  };
+
+    let db = null;
+    let firebaseEnabled = false;
+    let userId = localStorage.getItem('fx_user_id') || ('user_' + Math.random().toString(36).slice(2,10));
+    localStorage.setItem('fx_user_id', userId);
+
+    try {
+      const app = initializeApp(firebaseConfig);
+      db = getFirestore(app);
+      firebaseEnabled = true;
+      console.log("✅ Firebase connected");
+    } catch(e) {
+      console.warn("⚠️ Firebase init failed — using localStorage fallback:", e.message);
+    }
+
+    // ---- Firestore helpers ----
+    async function fbSaveTrade(trade) {
+      if (!firebaseEnabled) return;
+      try {
+        await setDoc(doc(db, `users/${userId}/trades`, String(trade.id)), trade);
+      } catch(e) { console.warn("fbSaveTrade:", e.message); }
+    }
+    async function fbDeleteTrade(id) {
+      if (!firebaseEnabled) return;
+      try { await deleteDoc(doc(db, `users/${userId}/trades`, String(id))); } catch(e) {}
+    }
+    async function fbLoadTrades() {
+      if (!firebaseEnabled) return null;
+      try {
+        const snap = await getDocs(collection(db, `users/${userId}/trades`));
+        return snap.docs.map(d => d.data());
+      } catch(e) { return null; }
+    }
+    async function fbSaveNote(note) {
+      if (!firebaseEnabled) return;
+      try {
+        await setDoc(doc(db, `users/${userId}/notes`, String(note.id)), note);
+      } catch(e) {}
+    }
+    async function fbDeleteNote(id) {
+      if (!firebaseEnabled) return;
+      try { await deleteDoc(doc(db, `users/${userId}/notes`, String(id))); } catch(e) {}
+    }
+    async function fbLoadNotes() {
+      if (!firebaseEnabled) return null;
+      try {
+        const snap = await getDocs(collection(db, `users/${userId}/notes`));
+        return snap.docs.map(d => d.data());
+      } catch(e) { return null; }
+    }
+    async function fbSaveReminder(reminder) {
+      if (!firebaseEnabled) return;
+      try {
+        await setDoc(doc(db, `users/${userId}/reminders`, String(reminder.id)), reminder);
+      } catch(e) {}
+    }
+    async function fbDeleteReminder(id) {
+      if (!firebaseEnabled) return;
+      try { await deleteDoc(doc(db, `users/${userId}/reminders`, String(id))); } catch(e) {}
+    }
+    async function fbLoadReminders() {
+      if (!firebaseEnabled) return null;
+      try {
+        const snap = await getDocs(collection(db, `users/${userId}/reminders`));
+        return snap.docs.map(d => d.data());
+      } catch(e) { return null; }
+    }
+    async function fbSaveMeta(data) {
+      if (!firebaseEnabled) return;
+      try {
+        await setDoc(doc(db, `users/${userId}/meta`, 'state'), data);
+      } catch(e) {}
+    }
+    async function fbLoadMeta() {
+      if (!firebaseEnabled) return null;
+      try {
+        const snap = await getDoc(doc(db, `users/${userId}/meta`, 'state'));
+        return snap.exists() ? snap.data() : null;
+      } catch(e) { return null; }
+    }
+
+    // Expose to global
+    window._fb = { fbSaveTrade, fbDeleteTrade, fbLoadTrades, fbSaveNote, fbDeleteNote, fbLoadNotes, fbSaveReminder, fbDeleteReminder, fbLoadReminders, fbSaveMeta, fbLoadMeta, get enabled() { return firebaseEnabled; } };
+  </script>
+
+  <style>
+    /* ----------------------------------------------
+       MINIMALIST DESIGN – Clean, readable, monospaced
+    ------------------------------------------------ */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    :root {
+      /* Neutral, high-contrast palette */
+      --bg:          #f8fafc;
+      --surface:     #ffffff;
+      --surface-alt: #f1f5f9;
+      --border:      #e2e8f0;
+      --border-focus:#94a3b8;
+      --text:        #0f172a;
+      --text-light:  #475569;
+      --text-muted:  #64748b;
+      --accent:      #3b82f6;
+      --accent-dark: #2563eb;
+      --success:     #10b981;
+      --danger:      #ef4444;
+      --warning:     #f59e0b;
+      --info:        #06b6d4;
+      
+      /* Spacing */
+      --radius:      0.75rem;
+      --radius-sm:   0.5rem;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, system-ui, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Typography */
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+    }
+
+    /* Layout */
+    .app-container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 1.5rem;
+    }
+
+    /* Header */
+    .header {
+      margin-bottom: 2rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    .logo {
+      font-size: 1.5rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, var(--text) 0%, var(--accent) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .logo span {
+      font-weight: 400;
+      color: var(--text-light);
+      background: none;
+      -webkit-background-clip: unset;
+      background-clip: unset;
+    }
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+    .status-dot.online {
+      background: var(--success);
+    }
+
+    /* Tabs — Minimal underline style */
+    .tabs {
+      display: flex;
+      gap: 0.25rem;
+      margin-bottom: 1.75rem;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .tab {
+      padding: 0.6rem 1.2rem;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+    }
+    .tab:hover {
+      color: var(--text);
+    }
+    .tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    /* Panel */
+    .panel {
+      display: none;
+      animation: fadeIn 0.2s ease;
+    }
+    .panel.active {
+      display: block;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Grid */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1.25rem;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.25rem;
+    }
+    @media (max-width: 800px) {
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .app-container { padding: 1rem; }
+    }
+
+    /* Cards — Clean, subtle shadow */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      transition: box-shadow 0.1s;
+    }
+    .card-title {
+      font-weight: 600;
+      font-size: 0.9rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-light);
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .card-title .icon {
+      font-size: 1rem;
+    }
+
+    /* Stats chips */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    @media (max-width: 640px) {
+      .stat-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 1rem;
+    }
+    .stat-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 0.25rem;
+    }
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    .stat-sub {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      margin-top: 0.25rem;
+    }
+    .text-success { color: var(--success); }
+    .text-danger { color: var(--danger); }
+    .text-warning { color: var(--warning); }
+    .text-accent { color: var(--accent); }
+
+    /* Forms */
+    label {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-muted);
+      margin-bottom: 0.25rem;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 0.6rem 0.75rem;
+      font-family: 'Inter', monospace;
+      font-size: 0.85rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      transition: all 0.15s;
+      margin-bottom: 0.85rem;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(59,130,246,0.1);
+    }
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+
+    /* Buttons */
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 0.6rem 1.2rem;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    button:hover {
+      background: var(--accent-dark);
+      transform: translateY(-1px);
+    }
+    button:active {
+      transform: translateY(0);
+    }
+    .btn-secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover {
+      background: var(--border);
+      transform: none;
+    }
+    .btn-danger {
+      background: var(--danger);
+    }
+    .btn-danger:hover {
+      background: #dc2626;
+    }
+    .btn-sm {
+      padding: 0.3rem 0.75rem;
+      font-size: 0.7rem;
+    }
+    .btn-full {
+      width: 100%;
+    }
+
+    /* Trade rows */
+    .trade-list {
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    .trade-item {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.75rem;
+      margin-bottom: 0.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .trade-info {
+      flex: 2;
+    }
+    .trade-pair {
+      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .trade-meta {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      margin-top: 0.2rem;
+    }
+    .trade-pnl {
+      font-weight: 600;
+      font-size: 1rem;
+      min-width: 80px;
+      text-align: right;
+    }
+    .badge {
+      font-size: 0.65rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: 2rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .badge-buy {
+      background: rgba(16,185,129,0.1);
+      color: var(--success);
+      border-color: var(--success);
+    }
+    .badge-sell {
+      background: rgba(239,68,68,0.1);
+      color: var(--danger);
+      border-color: var(--danger);
+    }
+
+    /* Notes */
+    .note-item {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.85rem;
+      margin-bottom: 0.65rem;
+    }
+    .note-date {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      margin-bottom: 0.4rem;
+    }
+    .note-text {
+      font-size: 0.85rem;
+      line-height: 1.5;
+    }
+
+    /* Reminders */
+    .reminder-item {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.75rem;
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+    }
+    .reminder-check {
+      width: 18px;
+      height: 18px;
+      border: 1.5px solid var(--border);
+      border-radius: 4px;
+      cursor: pointer;
+      flex-shrink: 0;
+      background: var(--surface);
+    }
+    .reminder-check.checked {
+      background: var(--success);
+      border-color: var(--success);
+      position: relative;
+    }
+    .reminder-check.checked::after {
+      content: "✓";
+      color: white;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+    .reminder-content {
+      flex: 1;
+    }
+    .reminder-title {
+      font-weight: 500;
+      font-size: 0.85rem;
+    }
+    .reminder-meta {
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      margin-top: 0.2rem;
+    }
+    .reminder-due {
+      font-size: 0.65rem;
+      background: var(--warning);
+      color: white;
+      padding: 0.15rem 0.4rem;
+      border-radius: 2rem;
+      display: inline-block;
+      margin-top: 0.25rem;
+    }
+    .reminder-overdue {
+      background: var(--danger);
+    }
+
+    /* Progress bar */
+    .progress-track {
+      background: var(--border);
+      border-radius: 4px;
+      height: 4px;
+      overflow: hidden;
+      margin: 0.5rem 0;
+    }
+    .progress-fill {
+      background: var(--accent);
+      height: 100%;
+      width: 0%;
+      transition: width 0.2s;
+    }
+
+    /* Toast */
+    .toast-container {
+      position: fixed;
+      bottom: 1.5rem;
+      right: 1.5rem;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .toast {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.6rem 1rem;
+      font-size: 0.8rem;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      animation: slideIn 0.2s ease;
+    }
+    .toast.success { border-left: 3px solid var(--success); }
+    .toast.error { border-left: 3px solid var(--danger); }
+    .toast.warning { border-left: 3px solid var(--warning); }
+    @keyframes slideIn {
+      from { transform: translateX(100%); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+
+    /* Risk result box */
+    .risk-box {
+      background: var(--surface-alt);
+      border-radius: var(--radius-sm);
+      padding: 0.75rem;
+      margin-top: 0.75rem;
+    }
+    .risk-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      padding: 0.35rem 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .risk-row:last-child { border-bottom: none; }
+
+    /* Empty states */
+    .empty-state {
+      text-align: center;
+      color: var(--text-muted);
+      padding: 2rem 1rem;
+      font-size: 0.8rem;
+    }
+
+    /* Mini chart */
+    .mini-chart {
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      height: 60px;
+      margin-top: 0.5rem;
+    }
+    .chart-bar {
+      flex: 1;
+      background: var(--accent);
+      border-radius: 2px 2px 0 0;
+      min-height: 4px;
+      transition: height 0.2s;
+    }
+
+    hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 1rem 0;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--surface-alt);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+<div class="app-container">
+  <div class="header">
+    <div class="logo">fx<span>tracker</span></div>
+    <div class="header-status">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText">local</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="dashboard">Dashboard</button>
+    <button class="tab" data-tab="trades">Trades</button>
+    <button class="tab" data-tab="risk">Risk</button>
+    <button class="tab" data-tab="notes">Journal</button>
+    <button class="tab" data-tab="reminders">Reminders</button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </div>
+
+  <!-- DASHBOARD PANEL -->
+  <div id="dashboard" class="panel active">
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-label">Balance</div><div class="stat-value" id="dBalance">₱0</div><div class="stat-sub">PHP</div></div>
+      <div class="stat-card"><div class="stat-label">Total P&L</div><div class="stat-value" id="dPnL">₱0</div><div class="stat-sub" id="dPnLPct">0%</div></div>
+      <div class="stat-card"><div class="stat-label">Today P&L</div><div class="stat-value" id="dToday">₱0</div><div class="stat-sub" id="dTodayDate"></div></div>
+      <div class="stat-card"><div class="stat-label">Win Rate</div><div class="stat-value" id="dWinRate">—</div><div class="stat-sub" id="dTradeCount">0 trades</div></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span class="icon">⚠️</span> Daily Loss Limit</div>
+        <div style="display:flex; justify-content:space-between; font-size:0.75rem;"><span>Used: <span id="limitUsed" class="text-danger">₱0</span></span><span>Limit: <span id="limitMax">₱0</span></span></div>
+        <div class="progress-track"><div class="progress-fill" id="limitBar"></div></div>
+        <div id="limitMsg" style="font-size:0.7rem; color:var(--text-muted); margin-top:0.5rem;"></div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="icon">📊</span> Recent P&L (last 7 trades)</div>
+        <div class="mini-chart" id="miniChart"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:1.25rem;">
+      <div class="card-title"><span class="icon">🕐</span> Recent Trades</div>
+      <div id="recentTrades"></div>
+    </div>
+  </div>
+
+  <!-- TRADES PANEL -->
+  <div id="trades" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">➕ Log Trade</div>
+        <div class="field-row"><div><label>Date</label><input type="date" id="tradeDate"></div><div><label>Pair</label><input type="text" id="tradePair" value="EUR/USD"></div></div>
+        <div class="field-row"><div><label>Direction</label><select id="tradeDir"><option>Buy</option><option>Sell</option></select></div><div><label>Lots</label><input type="number" id="tradeLots" value="0.01" step="0.01"></div></div>
+        <div class="field-row"><div><label>Entry</label><input type="number" id="tradeEntry" step="0.00001" placeholder="1.09500"></div><div><label>Exit</label><input type="number" id="tradeExit" step="0.00001" placeholder="1.09750"></div></div>
+        <label>Note</label><input type="text" id="tradeNote" placeholder="Setup / reason">
+        <div style="display:flex; gap:0.5rem;"><button class="btn-full" id="addTradeBtn">Add Trade</button><button class="btn-secondary" id="demoTradeBtn">Demo</button></div>
+      </div>
+      <div class="card">
+        <div class="card-title">📋 History</div>
+        <div id="fullTradeList" class="trade-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RISK PANEL -->
+  <div id="risk" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">⚖️ Position Size</div>
+        <label>Balance (PHP)</label><input type="number" id="riskBalance" value="4500">
+        <label>Risk % per trade</label><input type="number" id="riskPercent" value="1.5" step="0.5">
+        <label>Stop Loss (pips)</label><input type="number" id="riskSL" value="15">
+        <label>Pair</label><select id="riskPair"><option>EUR/USD</option><option>GBP/USD</option><option>USD/JPY</option></select>
+        <button id="calcRiskBtn">Calculate</button>
+        <div id="riskResultBox" class="risk-box" style="display:none;"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">📉 Summary</div>
+        <div class="risk-row"><span>Starting Capital</span><span id="sumStart">₱0</span></div>
+        <div class="risk-row"><span>Current Balance</span><span id="sumBalance">₱0</span></div>
+        <div class="risk-row"><span>Max Daily Loss (5%)</span><span id="sumDaily">₱0</span></div>
+        <div class="risk-row"><span>Risk per trade (1.5%)</span><span id="sumRiskPer">₱0</span></div>
+        <div class="risk-row"><span>Drawdown</span><span id="sumDD">0%</span></div>
+        <hr>
+        <label>Reset to Starting Capital</label>
+        <input type="number" id="resetCapital" placeholder="PHP amount">
+        <button class="btn-secondary btn-full" id="resetBudgetBtn">Reset Balance</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JOURNAL PANEL -->
+  <div id="notes" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">📓 New Entry</div>
+        <textarea id="noteText" rows="4" placeholder="Market insight, trade review, psychology note..."></textarea>
+        <select id="noteTag"><option value="">No tag</option><option>Setup</option><option>Review</option><option>Mindset</option><option>Risk</option></select>
+        <button id="addNoteBtn">Add Note</button>
+      </div>
+      <div class="card">
+        <div class="card-title">📚 Journal</div>
+        <div id="notesList" style="max-height:400px; overflow-y:auto;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- REMINDERS PANEL -->
+  <div id="reminders" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">🔔 New Reminder</div>
+        <input type="text" id="remTitle" placeholder="Title">
+        <input type="datetime-local" id="remDt">
+        <select id="remType"><option>Economic</option><option>Trade</option><option>Review</option></select>
+        <input type="text" id="remNote" placeholder="Optional details">
+        <button id="addRemBtn">Set Reminder</button>
+      </div>
+      <div class="card">
+        <div class="card-title">📅 Active</div>
+        <div id="remindersList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS PANEL -->
+  <div id="settings" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">🔥 Data</div>
+        <div class="risk-row"><span>User ID</span><span id="settingUid" class="font-mono" style="font-size:0.7rem;">—</span></div>
+        <div class="risk-row"><span>Trades</span><span id="settingTradeCount">0</span></div>
+        <div class="risk-row"><span>Notes</span><span id="settingNoteCount">0</span></div>
+        <button id="clearDataBtn" class="btn-danger btn-sm" style="margin-top:0.5rem;">Clear All Local Data</button>
+        <button id="exportDataBtn" class="btn-secondary btn-sm">Export JSON</button>
+      </div>
+      <div class="card">
+        <div class="card-title">⚙️ Preferences</div>
+        <label>USD to PHP rate</label><input type="number" id="prefUsdPhp" value="56" step="1">
+        <label>Default Pair</label><input type="text" id="prefPair" value="EUR/USD">
+        <label>Daily Loss Override (0 = auto 5%)</label><input type="number" id="prefDailyLimit" value="0">
+        <button id="savePrefsBtn">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+  // Simplified state management with localStorage + Firebase bridge
+  let trades = [], notes = [], reminders = [];
+  let currentBalance = 4500, startingCapital = 4500, peakBalance = 4500, todayPnL = 0, lastResetDate = '';
+  let prefs = { usdPhp: 56, defaultPair: 'EUR/USD', dailyOverride: 0 };
+
+  // Helper functions
+  const fmt = (v) => `₱${Number(v).toLocaleString('en-PH', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
+  const todayStr = () => new Date().toISOString().slice(0,10);
+  const toast = (msg, type='success') => {
+    const container = document.getElementById('toastContainer');
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.innerHTML = `<span>${type === 'success' ? '✓' : type === 'error' ? '⚠️' : 'ℹ️'}</span> ${msg}`;
+    container.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+  };
+
+  // Load/Save
+  function saveToLocal() {
+    localStorage.setItem('fx_trades', JSON.stringify(trades));
+    localStorage.setItem('fx_notes', JSON.stringify(notes));
+    localStorage.setItem('fx_reminders', JSON.stringify(reminders));
+    localStorage.setItem('fx_balance', currentBalance);
+    localStorage.setItem('fx_start', startingCapital);
+    localStorage.setItem('fx_peak', peakBalance);
+    localStorage.setItem('fx_today_pnl', todayPnL);
+    localStorage.setItem('fx_reset_date', lastResetDate);
+    localStorage.setItem('fx_prefs', JSON.stringify(prefs));
+  }
+
+  function loadLocal() {
+    trades = JSON.parse(localStorage.getItem('fx_trades') || '[]');
+    notes = JSON.parse(localStorage.getItem('fx_notes') || '[]');
+    reminders = JSON.parse(localStorage.getItem('fx_reminders') || '[]');
+    currentBalance = parseFloat(localStorage.getItem('fx_balance') || '4500');
+    startingCapital = parseFloat(localStorage.getItem('fx_start') || '4500');
+    peakBalance = parseFloat(localStorage.getItem('fx_peak') || currentBalance);
+    todayPnL = parseFloat(localStorage.getItem('fx_today_pnl') || '0');
+    lastResetDate = localStorage.getItem('fx_reset_date') || '';
+    const p = localStorage.getItem('fx_prefs');
+    if (p) prefs = { ...prefs, ...JSON.parse(p) };
+    if (lastResetDate !== todayStr()) { todayPnL = 0; lastResetDate = todayStr(); }
+  }
+
+  // Render Dashboard
+  function renderDashboard() {
+    const totalPnL = currentBalance - startingCapital;
+    const winRate = trades.length ? (trades.filter(t => t.pnl >= 0).length / trades.length * 100).toFixed(0) : '—';
+    document.getElementById('dBalance').innerHTML = fmt(currentBalance);
+    document.getElementById('dPnL').innerHTML = fmt(totalPnL);
+    document.getElementById('dPnL').className = `stat-value ${totalPnL >= 0 ? 'text-success' : 'text-danger'}`;
+    document.getElementById('dPnLPct').innerHTML = `${totalPnL >= 0 ? '+' : ''}${((totalPnL/startingCapital)*100).toFixed(1)}%`;
+    document.getElementById('dToday').innerHTML = fmt(todayPnL);
+    document.getElementById('dToday').className = `stat-value ${todayPnL >= 0 ? 'text-success' : 'text-danger'}`;
+    document.getElementById('dTodayDate').innerHTML = new Date().toLocaleDateString();
+    document.getElementById('dWinRate').innerHTML = typeof winRate === 'number' ? `${winRate}%` : '—';
+    document.getElementById('dTradeCount').innerHTML = `${trades.length} trades`;
+
+    const maxLoss = prefs.dailyOverride > 0 ? prefs.dailyOverride : currentBalance * 0.05;
+    const usedLoss = Math.abs(Math.min(0, todayPnL));
+    const pct = maxLoss ? Math.min(100, (usedLoss / maxLoss) * 100) : 0;
+    document.getElementById('limitUsed').innerHTML = fmt(usedLoss);
+    document.getElementById('limitMax').innerHTML = fmt(maxLoss);
+    document.getElementById('limitBar').style.width = `${pct}%`;
+    document.getElementById('limitBar').style.background = pct >= 80 ? 'var(--danger)' : pct >= 50 ? 'var(--warning)' : 'var(--success)';
+    document.getElementById('limitMsg').innerHTML = pct >= 100 ? 'Daily loss limit reached — stop trading.' : pct >= 80 ? 'Approaching daily loss limit.' : 'Within safe range.';
+
+    // mini chart
+    const chartDiv = document.getElementById('miniChart');
+    const recent7 = trades.slice(0,7).reverse();
+    if (recent7.length) {
+      const maxAbs = Math.max(...recent7.map(t => Math.abs(t.pnl)), 1);
+      chartDiv.innerHTML = recent7.map(t => `<div class="chart-bar" style="height: ${Math.max(6, Math.abs(t.pnl)/maxAbs * 50)}px; background: ${t.pnl>=0 ? 'var(--success)' : 'var(--danger)'};"></div>`).join('');
+    } else chartDiv.innerHTML = '<div class="empty-state">No trade data</div>';
+
+    // recent trades
+    const recentDiv = document.getElementById('recentTrades');
+    if (trades.length === 0) recentDiv.innerHTML = '<div class="empty-state">No trades yet.</div>';
+    else recentDiv.innerHTML = trades.slice(0,5).map(t => `
+      <div class="trade-item"><div class="trade-info"><span class="trade-pair">${t.pair}</span> <span class="badge ${t.dir === 'Buy' ? 'badge-buy' : 'badge-sell'}">${t.dir}</span><div class="trade-meta">${t.date} · ${t.lots} lots</div></div><div class="trade-pnl ${t.pnl>=0?'text-success':'text-danger'}">${t.pnl>=0?'+':''}${fmt(t.pnl)}</div></div>
+    `).join('');
+  }
+
+  function renderFullTrades() {
+    const container = document.getElementById('fullTradeList');
+    if (!trades.length) { container.innerHTML = '<div class="empty-state">No trades logged.</div>'; return; }
+    container.innerHTML = trades.map(t => `
+      <div class="trade-item"><div class="trade-info"><span class="trade-pair">${t.pair}</span> <span class="badge ${t.dir === 'Buy' ? 'badge-buy' : 'badge-sell'}">${t.dir}</span><div class="trade-meta">${t.date} · ${t.lots} lots · ${t.entry} → ${t.exit}</div>${t.note ? `<div class="trade-meta">📌 ${t.note}</div>` : ''}</div><div class="trade-pnl ${t.pnl>=0?'text-success':'text-danger'}">${t.pnl>=0?'+':''}${fmt(t.pnl)}</div><button class="btn-secondary btn-sm" onclick="deleteTrade('${t.id}')" style="margin-left:0.5rem;">✕</button></div>
+    `).join('');
+  }
+
+  function renderNotes() {
+    const container = document.getElementById('notesList');
+    if (!notes.length) { container.innerHTML = '<div class="empty-state">No journal entries.</div>'; return; }
+    container.innerHTML = notes.map(n => `<div class="note-item"><div class="note-date">${n.date}</div><div class="note-text">${escapeHtml(n.text)}</div><button class="btn-secondary btn-sm" onclick="deleteNote('${n.id}')" style="margin-top:0.5rem;">Delete</button></div>`).join('');
+  }
+
+  function renderReminders() {
+    const container = document.getElementById('remindersList');
+    const now = Date.now();
+    const sorted = [...reminders].sort((a,b)=>a.dt-b.dt);
+    if (!sorted.length) { container.innerHTML = '<div class="empty-state">No reminders.</div>'; return; }
+    container.innerHTML = sorted.map(r => {
+      const isDue = !r.done && r.dt <= now;
+      return `<div class="reminder-item"><div class="reminder-check ${r.done ? 'checked' : ''}" onclick="toggleReminder('${r.id}')"></div><div class="reminder-content"><div class="reminder-title">${escapeHtml(r.title)}</div><div class="reminder-meta">${new Date(r.dt).toLocaleString()} · ${r.type}</div>${isDue ? '<div class="reminder-due">Due now</div>' : ''}</div><button class="btn-secondary btn-sm" onclick="deleteReminder('${r.id}')">✕</button></div>`;
+    }).join('');
+  }
+
+  function addTrade() {
+    const date = document.getElementById('tradeDate').value || todayStr();
+    const pair = document.getElementById('tradePair').value;
+    const dir = document.getElementById('tradeDir').value;
+    const lots = parseFloat(document.getElementById('tradeLots').value);
+    const entry = parseFloat(document.getElementById('tradeEntry').value);
+    const exit = parseFloat(document.getElementById('tradeExit').value);
+    const note = document.getElementById('tradeNote').value;
+    if (isNaN(lots)||lots<=0||isNaN(entry)||isNaN(exit)) return toast('Invalid trade data','error');
+    const pipDiff = dir === 'Buy' ? (exit - entry) * 10000 : (entry - exit) * 10000;
+    const pnlUSD = pipDiff * (lots * 10);
+    const pnl = pnlUSD * prefs.usdPhp;
+    const trade = { id: Date.now().toString(), date, pair, dir, lots, entry, exit, pnl, note, ts: Date.now() };
+    trades.unshift(trade);
+    currentBalance += pnl;
+    todayPnL += pnl;
+    if (currentBalance > peakBalance) peakBalance = currentBalance;
+    saveToLocal();
+    renderAll();
+    toast(`Trade added: ${pnl>=0?'+':''}${fmt(pnl)}`);
+    document.getElementById('tradeEntry').value = '';
+    document.getElementById('tradeExit').value = '';
+    document.getElementById('tradeNote').value = '';
+  }
+
+  window.deleteTrade = (id) => {
+    const idx = trades.findIndex(t => t.id === id);
+    if (idx !== -1) { currentBalance -= trades[idx].pnl; todayPnL -= trades[idx].pnl; trades.splice(idx,1); saveToLocal(); renderAll(); toast('Trade removed','warning'); }
+  };
+  window.deleteNote = (id) => { notes = notes.filter(n => n.id !== id); saveToLocal(); renderNotes(); };
+  window.toggleReminder = (id) => { const r = reminders.find(r=>r.id===id); if(r){ r.done = !r.done; saveToLocal(); renderReminders(); } };
+  window.deleteReminder = (id) => { reminders = reminders.filter(r=>r.id!==id); saveToLocal(); renderReminders(); };
+
+  function addNote() {
+    const text = document.getElementById('noteText').value.trim();
+    if (!text) return toast('Write something','error');
+    notes.unshift({ id: Date.now().toString(), text, date: new Date().toLocaleString(), tag: document.getElementById('noteTag').value });
+    saveToLocal();
+    renderNotes();
+    document.getElementById('noteText').value = '';
+    toast('Note saved');
+  }
+
+  function addReminder() {
+    const title = document.getElementById('remTitle').value.trim();
+    const dtVal = document.getElementById('remDt').value;
+    if (!title) return toast('Title required','error');
+    reminders.push({ id: Date.now().toString(), title, dt: new Date(dtVal).getTime(), type: document.getElementById('remType').value, note: document.getElementById('remNote').value, done: false });
+    saveToLocal();
+    renderReminders();
+    document.getElementById('remTitle').value = '';
+    document.getElementById('remNote').value = '';
+    toast('Reminder set');
+  }
+
+  function calcRisk() {
+    const bal = parseFloat(document.getElementById('riskBalance').value);
+    const riskPct = parseFloat(document.getElementById('riskPercent').value);
+    const sl = parseFloat(document.getElementById('riskSL').value);
+    const pair = document.getElementById('riskPair').value;
+    const riskAmt = bal * riskPct / 100;
+    const pipValue = (pair === 'EUR/USD' || pair === 'GBP/USD') ? (0.10 * prefs.usdPhp) : 0.08 * prefs.usdPhp;
+    const lots = riskAmt / (sl * pipValue * 100);
+    const recLots = Math.max(0.01, Math.min(1.0, Math.floor(lots * 100) / 100));
+    const box = document.getElementById('riskResultBox');
+    box.style.display = 'block';
+    box.innerHTML = `<div class="risk-row"><span>Risk (PHP)</span><span class="text-danger">${fmt(riskAmt)}</span></div><div class="risk-row"><span>Recommended lots</span><span class="text-accent">${recLots.toFixed(2)}</span></div><div class="risk-row"><span>Pip value (0.01 lot)</span><span>${fmt(pipValue)}</span></div>`;
+  }
+
+  function renderRiskSummary() {
+    document.getElementById('sumStart').innerHTML = fmt(startingCapital);
+    document.getElementById('sumBalance').innerHTML = fmt(currentBalance);
+    document.getElementById('sumDaily').innerHTML = fmt(prefs.dailyOverride || currentBalance * 0.05);
+    document.getElementById('sumRiskPer').innerHTML = fmt(currentBalance * 0.015);
+    const dd = peakBalance > 0 ? ((peakBalance - currentBalance) / peakBalance * 100).toFixed(1) : 0;
+    document.getElementById('sumDD').innerHTML = `${dd}%`;
+    document.getElementById('riskBalance').value = currentBalance;
+  }
+
+  function resetBudget() {
+    const newVal = parseFloat(document.getElementById('resetCapital').value);
+    if (isNaN(newVal) || newVal <= 0) return toast('Enter valid amount','error');
+    startingCapital = newVal;
+    currentBalance = newVal;
+    peakBalance = newVal;
+    todayPnL = 0;
+    saveToLocal();
+    renderAll();
+    toast(`Balance reset to ${fmt(newVal)}`);
+  }
+
+  function renderAll() {
+    renderDashboard(); renderFullTrades(); renderNotes(); renderReminders(); renderRiskSummary();
+    document.getElementById('settingUid').innerHTML = localStorage.getItem('fx_user_id')?.slice(-8) || '—';
+    document.getElementById('settingTradeCount').innerHTML = trades.length;
+    document.getElementById('settingNoteCount').innerHTML = notes.length;
+  }
+
+  function clearAll() { if(confirm('Delete ALL local data?')){ localStorage.clear(); location.reload(); } }
+  function exportData() { const data = {trades,notes,reminders,balance:currentBalance,start:startingCapital}; const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)])); a.download=`fx-export-${todayStr()}.json`; a.click(); toast('Export ready'); }
+  function savePrefs() { prefs.usdPhp = parseFloat(document.getElementById('prefUsdPhp').value) || 56; prefs.defaultPair = document.getElementById('prefPair').value; prefs.dailyOverride = parseFloat(document.getElementById('prefDailyLimit').value) || 0; saveToLocal(); toast('Preferences saved'); }
+
+  // Event binding
+  document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  }));
+  document.getElementById('addTradeBtn').addEventListener('click', addTrade);
+  document.getElementById('demoTradeBtn').addEventListener('click', () => { document.getElementById('tradeEntry').value='1.09500'; document.getElementById('tradeExit').value='1.09720'; addTrade(); });
+  document.getElementById('addNoteBtn').addEventListener('click', addNote);
+  document.getElementById('addRemBtn').addEventListener('click', addReminder);
+  document.getElementById('calcRiskBtn').addEventListener('click', calcRisk);
+  document.getElementById('resetBudgetBtn').addEventListener('click', resetBudget);
+  document.getElementById('clearDataBtn').addEventListener('click', clearAll);
+  document.getElementById('exportDataBtn').addEventListener('click', exportData);
+  document.getElementById('savePrefsBtn').addEventListener('click', savePrefs);
+  document.getElementById('tradeDate').value = todayStr();
+  document.getElementById('remDt').value = new Date(Date.now() + 3600000).toISOString().slice(0,16);
+  document.getElementById('prefUsdPhp').value = prefs.usdPhp;
+  document.getElementById('prefPair').value = prefs.defaultPair;
+  document.getElementById('prefDailyLimit').value = prefs.dailyOverride;
+
+  loadLocal();
+  renderAll();
+  if (window._fb && window._fb.enabled) document.getElementById('statusDot').classList.add('online');
+</script>
+</body>
+</html>
